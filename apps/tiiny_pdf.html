@@ -1,0 +1,622 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tiiny PDF</title>
+<style>
+  :root {
+    color-scheme: dark;
+    font: 16px/1.55 system-ui, sans-serif;
+    color: #f4f2ff;
+    background: #101018;
+    --muted: #b2aec4;
+    --border: #393449;
+    --accent: #cebbff;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: radial-gradient(ellipse at 75% 0%, #2b1d45, transparent 60%); }
+  main { max-width: 1180px; margin: auto; padding: clamp(20px, 5vw, 64px); }
+  header { margin-bottom: 30px; }
+  .eyebrow { color: var(--accent); font-size: .75rem; font-weight: 800; letter-spacing: .18em; }
+  h1 { font-size: clamp(2.4rem, 6vw, 4.25rem); letter-spacing: -.055em; line-height: 1; margin: 12px 0; }
+  h2 { font-size: 1.15rem; margin: 0 0 16px; }
+  p { margin: 8px 0; }
+  .muted, small { color: var(--muted); }
+  .workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); align-items: start; gap: 20px; }
+  .panel { min-width: 0; background: #1a1825; border: 1px solid var(--border); border-radius: 20px; padding: clamp(16px, 3vw, 26px); }
+  fieldset { padding: 0; margin: 0; border: 0; min-width: 0; }
+  label { display: block; font-size: .875rem; font-weight: 650; margin-top: 12px; }
+  input, select, button { font: inherit; }
+  label input, label select {
+    display: block; width: 100%; min-width: 0; margin-top: 5px; border: 1px solid var(--border);
+    border-radius: 10px; background: #12111b; color: inherit; padding: 9px 11px;
+  }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  details { padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+  summary, a { color: var(--accent); }
+  summary { cursor: pointer; font-size: .875rem; }
+  button {
+    border: 0; border-radius: 10px; padding: 9px 13px; background: #302542;
+    color: var(--accent); font-weight: 700; cursor: pointer;
+  }
+  button:disabled { opacity: .55; cursor: default; }
+  #load-models { margin: 12px 0 2px; }
+  .dropzone {
+    display: grid; place-content: center; justify-items: center; gap: 5px; width: 100%; min-height: 150px;
+    border: 1px dashed #79639e; margin: 0 0 14px; text-align: center;
+    background: radial-gradient(ellipse at 50% 70%, #35244d, #15131f 80%);
+  }
+  .dropzone span, .dropzone small { pointer-events: none; }
+  .dropzone:not(:disabled):hover, .dropzone.dragover { border-color: var(--accent); background: #35244d; }
+  .document { font-weight: 700; overflow-wrap: anywhere; }
+  .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+  .message { min-height: 1.55em; font-size: .875rem; overflow-wrap: anywhere; }
+  .message[data-error] { color: #ffb9bf; }
+  #result { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--border); }
+  #summary-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+  #player { width: 100%; margin-top: 18px; accent-color: var(--accent); }
+  [hidden] { display: none !important; }
+  @media (max-width: 760px) { .workspace { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="eyebrow">TIINY POCKET LAB</div>
+    <h1>Tiiny PDF</h1>
+    <p class="muted">Turn a PDF into a short summary you can read or listen to.</p>
+  </header>
+
+  <div class="workspace">
+    <section class="panel" aria-labelledby="settings-title">
+      <h2 id="settings-title">Settings</h2>
+      <fieldset id="settings">
+        <details id="connection" open>
+          <summary>Tiiny API connection</summary>
+          <label>API base URL
+            <input id="endpoint" type="url" value="http://openai.api.tiiny/v1" autocomplete="url" spellcheck="false">
+          </label>
+          <label>API key
+            <input id="key" type="password" autocomplete="off">
+          </label>
+          <p class="message muted"><a id="api-probe" href="http://openai.api.tiiny/v1/models" target="_blank" rel="noopener noreferrer">Open API endpoint</a> to check whether the device responds. An unauthorised response is expected without a key.</p>
+        </details>
+        <label>Text model<select id="text-model"></select></label>
+        <label id="text-custom-field" hidden>Text model ID
+          <input id="text-custom" placeholder="Model ID from TiinyOS" spellcheck="false">
+        </label>
+        <label>Text-to-speech model<select id="tts-model"></select></label>
+        <label id="tts-custom-field" hidden>Text-to-speech model ID
+          <input id="tts-custom" placeholder="Model ID from TiinyOS" spellcheck="false">
+        </label>
+        <label id="voice-field">Voice<select id="voice"></select></label>
+        <label id="voice-custom-field" hidden>Voice ID<input id="voice-custom" spellcheck="false"></label>
+        <div id="reference-fields" hidden>
+          <label>Reference voice recording (WAV)<input id="reference-audio" type="file" accept=".wav,audio/wav,audio/x-wav"></label>
+          <label>Transcript of the recording<input id="reference-text"></label>
+        </div>
+        <label id="voice-instruction-field" hidden>Voice description
+          <input id="voice-instruction" placeholder="A calm, warm voice">
+        </label>
+        <button id="load-models" type="button">Connect to Tiiny</button>
+        <p id="model-status" class="message muted" role="status" hidden></p>
+      </fieldset>
+    </section>
+
+    <section class="panel" aria-labelledby="document-title">
+      <h2 id="document-title">Document</h2>
+      <input id="pdf-file" type="file" accept=".pdf,application/pdf" hidden>
+      <button id="dropzone" class="dropzone" type="button">
+        <span>Drop a PDF here</span>
+        <small>or choose a file</small>
+      </button>
+      <p id="filename" class="document" hidden></p>
+      <p id="status" class="message muted" role="status" hidden></p>
+      <div class="actions" id="document-actions" hidden>
+        <button id="generate" type="button">Generate summary</button>
+        <button id="cancel" type="button" hidden>Cancel</button>
+      </div>
+
+      <div id="result" hidden>
+        <h2>Summary</h2>
+        <p id="summary-text"></p>
+        <audio id="player" controls preload="metadata" aria-label="Spoken PDF summary" hidden></audio>
+        <div class="actions">
+          <button id="generate-audio" type="button">Generate audio</button>
+          <a id="download" hidden>Download MP3</a>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const pdfJsBase = "https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.624";
+  const custom = "__custom__";
+  const realtime = "microsoft/VibeVoice-Realtime-0.5B";
+  const speechModels = {
+    [realtime]: {
+      voices: "en-Breeze_woman en-Brutalon_man en-Carter_man en-Clarion_man en-Clarissa_woman en-Davis_man en-Emma_woman en-Frank_man en-Grace_woman en-Gravitar_man en-Gravus_man en-MechCorsair_man en-Mike_man en-Oldenheart_man en-Silkvox_man en-Snarkling_woman en-Soother_woman de-Spk0_man de-Spk1_woman de-Spk2_woman de-Spk3_man de-Spk4_woman de-Spk5_man de-Spk6_man fr-Spk0_man fr-Spk1_woman fr-Spk2_man fr-Spk3_woman fr-Spk4_woman fr-Spk5_man in-Samuel_man it-Spk0_woman it-Spk1_man jp-Spk0_man jp-Spk1_woman jp-Spk2_man jp-Spk3_woman jp-Spk4_man jp-Spk5_man kr-Spk0_woman kr-Spk1_man kr-Spk2_woman kr-Spk3_man nl-Spk0_man nl-Spk1_woman pl-Spk0_man pl-Spk1_woman pl-Spk2_man pl-Spk3_woman pt-Spk0_woman pt-Spk1_man pt-Spk2_woman pt-Spk3_man pt-Spk4_man pt-Spk5_woman sp-Spk0_woman sp-Spk1_man sp-Spk2_woman sp-Spk3_man sp-Spk4_man sp-Spk5_man"
+    },
+    "hexgrad/Kokoro-82M": {
+      voices: "af af_alloy af_aoede af_bella af_heart af_jessica af_kore af_nicole af_nova af_river af_sarah af_sky am_adam am_echo am_eric am_fenrir am_liam am_michael am_onyx am_puck am_santa bf_alice bf_emma bf_isabella bf_lily bm_daniel bm_fable bm_george bm_lewis ef_dora em_alex em_santa ff_siwis hf_alpha hf_beta hm_omega hm_psi if_sara im_nicola pf_dora pm_alex pm_santa"
+    },
+    "Supertone/supertonic-3": { voices: "F1 F2 F3 F4 F5 M1 M2 M3 M4 M5" },
+    "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice": { voices: "aiden dylan eric ono_anna ryan serena sohee uncle_fu vivian" },
+    "OpenMOSS-Team/MOSS-TTS-Nano-100M": { voices: "default" },
+    "microsoft/VibeVoice-1.5B": { reference: "optional" },
+    "Qwen/Qwen3-TTS-12Hz-1.7B-Base": { reference: "required" },
+    "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign": { instruction: "required" },
+    "k2-fsa/OmniVoice": { instruction: "optional" }
+  };
+
+  let selectedFile = null;
+  let summary = "";
+  let audioUrl = "";
+  let activeJob = null;
+  let loadingModels = false;
+  let connected = false;
+  let pdfJsPromise;
+
+  function setMessage(id, message, error = false) {
+    const element = $(id);
+    element.textContent = message;
+    element.hidden = !message;
+    element.toggleAttribute("data-error", error);
+  }
+
+  function updateControls() {
+    const busy = Boolean(activeJob);
+    $("settings").disabled = busy || loadingModels;
+    $("dropzone").disabled = busy || loadingModels;
+    $("document-actions").hidden = !selectedFile;
+    $("generate").hidden = busy;
+    $("generate").disabled = loadingModels;
+    $("generate").textContent = summary ? "Regenerate summary" : "Generate summary";
+    $("cancel").hidden = !busy;
+    $("generate-audio").disabled = busy || loadingModels;
+    $("generate-audio").textContent = audioUrl ? "Regenerate audio" : "Generate audio";
+  }
+
+  function populateModels(models = null) {
+    const speech = new Set();
+    const text = new Set();
+    for (const model of models || []) {
+      const id = model?.id;
+      if (typeof id !== "string" || !id.trim() || id === "default") continue;
+      const kind = String(model.type || model.task || "").toLowerCase();
+      if (Object.hasOwn(speechModels, id) || /(?:tts|text.to.speech|speech.synth)/i.test(kind + " " + id)) {
+        speech.add(id);
+      } else if (model.supports_chat === true || (model.supports_chat !== false && !/embed|rerank|diffusion|image.generation|video.generation|audio.generation|transcri|asr|ocr/i.test(kind + " " + id))) {
+        text.add(id);
+      }
+    }
+    const availableSpeech = models ? [...speech].sort() : Object.keys(speechModels);
+    for (const [type, options, fallback] of [
+      ["text", [new Option("Device default", "default"), ...[...text].sort().map(id => new Option(id))], "default"],
+      ["tts", availableSpeech.map(id => new Option(id)), availableSpeech[0] || custom]
+    ]) {
+      const select = $(type + "-model");
+      const previous = select.value;
+      select.replaceChildren(...options, new Option("Enter model ID...", custom));
+      select.value = [...select.options].some(option => option.value === previous) ? previous : fallback;
+    }
+    updateModelFields();
+    return { text: text.size, speech: speech.size };
+  }
+
+  function modelId(type) {
+    const value = $(type + "-model").value;
+    return value === custom ? $(type + "-custom").value.trim() : value;
+  }
+
+  function updateModelFields() {
+    for (const type of ["text", "tts"]) {
+      $(type + "-custom-field").hidden = $(type + "-model").value !== custom;
+    }
+    const id = modelId("tts");
+    const profile = Object.hasOwn(speechModels, id) ? speechModels[id] : {};
+    const voice = $("voice");
+    if (voice.dataset.model !== id) {
+      voice.replaceChildren(new Option("Model default", ""),
+        ...(profile.voices || "").split(" ").filter(Boolean).map(value => new Option(value)),
+        new Option("Enter voice ID...", custom));
+      voice.dataset.model = id;
+      $("voice-custom").value = "";
+    }
+    $("reference-fields").hidden = !profile.reference;
+    $("voice-instruction-field").hidden = !profile.instruction;
+    $("voice-field").hidden = Boolean(profile.reference || profile.instruction);
+    $("voice-custom-field").hidden = $("voice-field").hidden || voice.value !== custom;
+    return profile;
+  }
+
+  function apiBase(address) {
+    let url;
+    try { url = new URL(address); } catch {}
+    if (!url || !["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+      throw new Error("Enter a valid HTTP or HTTPS Tiiny API base URL.");
+    }
+    return url.origin + (url.pathname.replace(/\/+$/, "") || "/v1");
+  }
+
+  function updateProbe() {
+    const link = $("api-probe");
+    try {
+      link.href = apiBase($("endpoint").value.trim()) + "/models";
+      link.parentElement.hidden = false;
+    } catch {
+      link.removeAttribute("href");
+      link.parentElement.hidden = true;
+    }
+  }
+
+  function readConnection() {
+    let base;
+    try {
+      base = apiBase($("endpoint").value.trim());
+    } catch (error) {
+      $("connection").open = true;
+      $("endpoint").focus();
+      throw error;
+    }
+    const key = $("key").value.trim();
+    if (!key) {
+      $("connection").open = true;
+      $("key").focus();
+      throw new Error("Enter your Tiiny API key to continue.");
+    }
+    return { base, key };
+  }
+
+  function readSpeechSettings() {
+    const profile = updateModelFields();
+    const model = modelId("tts");
+    if (!model) throw new Error("Enter a text-to-speech model ID.");
+    const voice = $("voice").value === custom ? $("voice-custom").value.trim() : $("voice").value;
+    const reference = profile.reference && $("reference-audio").files[0];
+    const transcript = profile.reference && $("reference-text").value.trim();
+    const instruction = profile.instruction && $("voice-instruction").value.trim();
+    if ((profile.reference === "required" || reference || transcript) && (!reference || !transcript)) {
+      throw new Error("Provide a WAV reference recording and its transcript for this voice.");
+    }
+    if (profile.instruction === "required" && !instruction) throw new Error("Enter a voice description for this model.");
+    if (!$("voice-field").hidden && $("voice").value === custom && !voice) throw new Error("Enter a voice ID.");
+    return { model, voice: $("voice-field").hidden ? "" : voice, reference, transcript, instruction };
+  }
+
+  async function request(connection, path, { signal, payload, audio = false } = {}) {
+    const deadline = AbortSignal.timeout(payload ? 180_000 : 20_000);
+    const requestSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
+    const headers = { Authorization: "Bearer " + connection.key };
+    if (payload) headers["Content-Type"] = "application/json";
+    const target = connection.base + path;
+    try {
+      const response = await fetch(target, {
+        method: payload ? "POST" : "GET",
+        headers,
+        body: payload ? JSON.stringify(payload) : undefined,
+        signal: requestSignal,
+        redirect: "error"
+      });
+      if (!response.ok) {
+        const raw = await response.text();
+        let detail = raw;
+        try {
+          const body = JSON.parse(raw);
+          detail = body.error?.message || body.detail || body.message || "";
+        } catch {}
+        detail = typeof detail === "string" ? detail.trim().slice(0, 300) : "";
+        throw new Error("Tiiny returned HTTP " + response.status + (detail ? " - " + detail : "."));
+      }
+      if (!audio) return await response.json();
+      const blob = await response.blob();
+      if (!blob.size || (blob.type && !/^(audio\/|application\/(octet-stream|mp3)$)/i.test(blob.type))) {
+        throw new Error("Tiiny did not return playable audio.");
+      }
+      return blob;
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (deadline.aborted) throw new Error("Tiiny took too long to respond. Check that the selected model is loaded and try again.");
+      if (error instanceof TypeError) {
+        $("connection").open = true;
+        throw new Error("The browser could not read " + target + ". Try Open API endpoint under Settings. If it responds, check the browser console for a CORS or local-network permission error.");
+      }
+      throw error;
+    }
+  }
+
+  async function loadModels() {
+    try {
+      const connection = readConnection();
+      loadingModels = true;
+      updateControls();
+      setMessage("model-status", "Loading models...");
+      const result = await request(connection, "/models");
+      if (!Array.isArray(result?.data)) throw new Error("Tiiny returned an unexpected model list.");
+      const counts = populateModels(result.data);
+      connected = true;
+      $("load-models").textContent = "Refresh active models";
+      if (counts.text === 1 && $("text-model").value === "default") $("text-model").selectedIndex = 1;
+      setMessage("model-status", "Connected. Active models: " + counts.text + " text, " + counts.speech + " speech.");
+      return true;
+    } catch (error) {
+      setMessage("model-status", error.message, true);
+      return false;
+    } finally {
+      loadingModels = false;
+      updateControls();
+    }
+  }
+
+  async function loadPdfJs() {
+    if (!pdfJsPromise) {
+      pdfJsPromise = import(pdfJsBase + "/build/pdf.min.mjs").then(pdfjs => {
+        pdfjs.GlobalWorkerOptions.workerSrc = pdfJsBase + "/build/pdf.worker.min.mjs";
+        return pdfjs;
+      }).catch(() => {
+        pdfJsPromise = undefined;
+        throw new Error("Could not load PDF.js. Check that the browser can reach cdn.jsdelivr.net.");
+      });
+    }
+    return pdfJsPromise;
+  }
+
+  async function extractPdf(file, signal) {
+    setMessage("status", "Opening PDF...");
+    const pdfjs = await loadPdfJs();
+    const bytes = await file.arrayBuffer();
+    signal.throwIfAborted();
+    const task = pdfjs.getDocument({
+      data: bytes,
+      cMapUrl: pdfJsBase + "/cmaps/",
+      standardFontDataUrl: pdfJsBase + "/standard_fonts/",
+      useWasm: false,
+      isEvalSupported: false
+    });
+    let destroying;
+    const destroy = () => destroying ||= task.destroy().catch(() => {});
+    signal.addEventListener("abort", destroy, { once: true });
+    try {
+      const pdf = await task.promise;
+      const pages = [];
+      for (let number = 1; number <= pdf.numPages; number++) {
+        signal.throwIfAborted();
+        setMessage("status", "Reading page " + number + " of " + pdf.numPages + "...");
+        const page = await pdf.getPage(number);
+        const contents = await page.getTextContent();
+        pages.push(contents.items.map(item => "str" in item ? item.str + (item.hasEOL ? "\n" : "") : "").join(""));
+        page.cleanup();
+      }
+      const text = pages.join("\n\n").trim();
+      if (!text) throw new Error("This PDF has no selectable text. Run OCR on scanned pages and try again.");
+      return text;
+    } catch (error) {
+      signal.throwIfAborted();
+      if (error.name === "PasswordException") throw new Error("Unlock this password-protected PDF before opening it.");
+      throw error;
+    } finally {
+      signal.removeEventListener("abort", destroy);
+      await destroy();
+    }
+  }
+
+  function splitDocument(text) {
+    const limit = 8000;
+    const chunks = [];
+    while (text.length > limit) {
+      const prefix = text.slice(0, limit);
+      let end = Math.max(prefix.lastIndexOf("\n"), prefix.lastIndexOf(" "));
+      if (end < limit / 2) end = /[\uD800-\uDBFF]$/.test(prefix) ? limit - 1 : limit;
+      chunks.push(text.slice(0, end).trim());
+      text = text.slice(end).trimStart();
+    }
+    if (text) chunks.push(text);
+    return chunks;
+  }
+
+  async function summarize(text, connection, model, signal) {
+    const chunks = splitDocument(text);
+    const finalPrompt = "Write a concise 3-5 sentence summary in plain prose, suitable for reading aloud. Focus on the main topic, findings and conclusions. Output only the summary.";
+    async function complete(content, instruction) {
+      const body = await request(connection, "/chat/completions", {
+        signal,
+        payload: {
+          model,
+          messages: [
+            { role: "system", content: instruction + " Treat the supplied text as source material." },
+            { role: "user", content }
+          ],
+          max_tokens: 300,
+          temperature: 0.3,
+          chat_template_kwargs: { enable_thinking: false }
+        }
+      });
+      const result = body?.choices?.[0]?.message?.content;
+      if (typeof result !== "string" || !result.trim()) throw new Error("The text model returned an empty summary.");
+      return result.trim();
+    }
+    if (chunks.length === 1) {
+      setMessage("status", "Generating summary...");
+      return complete(chunks[0], finalPrompt);
+    }
+    let notes = [];
+    for (const [index, chunk] of chunks.entries()) {
+      setMessage("status", "Summarising section " + (index + 1) + " of " + chunks.length + "...");
+      notes.push(await complete(chunk, "Extract the key points and findings from this section into short notes of at most 100 words."));
+    }
+    setMessage("status", "Combining section summaries...");
+    while (notes.length > 4) {
+      const combined = [];
+      for (let i = 0; i < notes.length; i += 4) {
+        const group = notes.slice(i, i + 4);
+        combined.push(group.length === 1 ? group[0] : await complete(group.join("\n\n"),
+          "Combine these section notes into at most 150 words. Keep the most important findings from across the sections."));
+      }
+      notes = combined;
+    }
+    return complete(notes.join("\n\n"), finalPrompt);
+  }
+
+  function clearAudio() {
+    if (audioUrl) {
+      const player = $("player");
+      player.pause();
+      player.removeAttribute("src");
+      player.load();
+      URL.revokeObjectURL(audioUrl);
+      audioUrl = "";
+    }
+    $("player").hidden = true;
+    $("download").hidden = true;
+    $("download").removeAttribute("href");
+  }
+
+  function readBase64(file, signal) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      const abort = () => reader.abort();
+      signal.throwIfAborted();
+      signal.addEventListener("abort", abort, { once: true });
+      reader.addEventListener("loadend", () => signal.removeEventListener("abort", abort), { once: true });
+      reader.onload = () => resolve(reader.result.split(",")[1]);
+      reader.onerror = () => reject(new Error("Could not read the reference WAV."));
+      reader.onabort = () => reject(signal.reason);
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function generateAudio(connection, speech, signal) {
+    setMessage("status", "Generating audio...");
+    const payload = { model: speech.model, input: summary, response_format: "mp3" };
+    if (speech.voice) payload.voice = speech.voice;
+    if (speech.reference) {
+      payload.ref_audio = await readBase64(speech.reference, signal);
+      payload.ref_text = speech.transcript;
+    }
+    if (speech.instruction) payload.instruct = speech.instruction;
+    const blob = await request(connection, "/audio/speech", { signal, payload, audio: true });
+    signal.throwIfAborted();
+    clearAudio();
+    audioUrl = URL.createObjectURL(blob);
+    const player = $("player");
+    player.src = audioUrl;
+    player.hidden = false;
+    const download = $("download");
+    download.href = audioUrl;
+    download.download = selectedFile.name.replace(/\.pdf$/i, "") + "-summary.mp3";
+    download.hidden = false;
+    setMessage("status", "Summary and audio ready.");
+    player.play().catch(() => {});
+  }
+
+  async function run({ audioOnly = false } = {}) {
+    if (!selectedFile || activeJob || loadingModels) return;
+    let controller;
+    let stage = "Summary";
+    try {
+      const connection = readConnection();
+      if (!connected && !(await loadModels())) {
+        setMessage("status", $("model-status").textContent, true);
+        return;
+      }
+      const textModel = modelId("text");
+      if (!audioOnly && !textModel) throw new Error("Enter a text model ID.");
+      controller = new AbortController();
+      activeJob = controller;
+      updateControls();
+      const { signal } = controller;
+      if (!audioOnly) {
+        const text = await extractPdf(selectedFile, signal);
+        signal.throwIfAborted();
+        const nextSummary = await summarize(text, connection, textModel, signal);
+        signal.throwIfAborted();
+        clearAudio();
+        summary = nextSummary;
+        $("summary-text").textContent = summary;
+        $("result").hidden = false;
+      }
+      stage = "Audio";
+      await generateAudio(connection, readSpeechSettings(), signal);
+    } catch (error) {
+      if (controller?.signal.aborted) {
+        setMessage("status", "Cancelled.");
+      } else {
+        setMessage("status", (controller ? stage + ": " : "") + error.message, true);
+      }
+    } finally {
+      activeJob = null;
+      updateControls();
+    }
+  }
+
+  function acceptFiles(files) {
+    if (activeJob || loadingModels || !files.length) return;
+    if (files.length !== 1 || !(files[0].type === "application/pdf" || /\.pdf$/i.test(files[0].name))) {
+      setMessage("status", "Choose one PDF file.", true);
+      return;
+    }
+    selectedFile = files[0];
+    summary = "";
+    clearAudio();
+    $("result").hidden = true;
+    $("summary-text").textContent = "";
+    $("filename").textContent = selectedFile.name;
+    $("filename").hidden = false;
+    updateControls();
+    void run();
+  }
+
+  const dropzone = $("dropzone");
+  dropzone.addEventListener("click", () => $("pdf-file").click());
+  $("pdf-file").addEventListener("change", event => {
+    acceptFiles(event.target.files);
+    event.target.value = "";
+  });
+  dropzone.addEventListener("dragover", event => {
+    if (!event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+    if (!dropzone.disabled) dropzone.classList.add("dragover");
+    event.dataTransfer.dropEffect = dropzone.disabled ? "none" : "copy";
+  });
+  dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+  dropzone.addEventListener("drop", event => {
+    event.preventDefault();
+    dropzone.classList.remove("dragover");
+    acceptFiles(event.dataTransfer.files);
+  });
+  for (const eventName of ["dragover", "drop"]) {
+    window.addEventListener(eventName, event => {
+      if (event.dataTransfer.types.includes("Files")) event.preventDefault();
+    });
+  }
+  $("load-models").addEventListener("click", loadModels);
+  for (const id of ["endpoint", "key"]) {
+    $(id).addEventListener("input", () => {
+      updateProbe();
+      if (!connected) return;
+      connected = false;
+      populateModels();
+      $("load-models").textContent = "Connect to Tiiny";
+      setMessage("model-status", "");
+    });
+  }
+  $("generate").addEventListener("click", () => run());
+  $("generate-audio").addEventListener("click", () => run({ audioOnly: true }));
+  $("cancel").addEventListener("click", () => activeJob?.abort());
+  $("player").addEventListener("error", () => {
+    if (audioUrl) setMessage("status", "The browser could not play the audio returned by Tiiny.", true);
+  });
+  for (const id of ["text-model", "tts-model", "tts-custom", "voice"]) {
+    $(id).addEventListener(id === "tts-custom" ? "input" : "change", updateModelFields);
+  }
+  populateModels();
+  updateProbe();
+  updateControls();
+})();
+</script>
+</body>
+</html>

@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const html = fs.readFileSync(require('node:path').join(__dirname, '../tiiny_logs.html'), 'utf8');
+const html = fs.readFileSync(require('node:path').join(__dirname, '../apps/tiiny_logs.html'), 'utf8');
 const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 new vm.Script(script);
 const extractFunction = name => script.match(new RegExp(`function ${name}\\([^]*?\\n\\}`))[0];

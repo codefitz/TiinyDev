@@ -1,9 +1,19 @@
 # TiinyDev
 Collection of dev projects for Tiiny Pocket Lab.
 
+## Repository layout
+
+- [apps/](apps/) holds the standalone HTML apps for logs, video generation and PDF summaries.
+- [scripts/](scripts/) holds the command-line utilities, including the [PDF folder monitor](scripts/pdf_monitor_summarizer.py), [video diagnostics](scripts/tiiny_video_debug.py) and [Discord video download helper](scripts/dirspb_discord/).
+- [tests/](tests/) holds regression checks.
+
+## Tiiny PDF
+
+Open [Tiiny PDF](apps/tiiny_pdf.html), enter your API key and select **Connect to Tiiny**. The page fills its selectors with the active text and speech models. Select **Refresh active models** after loading a different model on the device. Choose your models and drop a PDF into the page to generate a written and spoken summary.
+
 ## Tiiny Logs
 
-[Tiiny Logs](tiiny_logs.html) is a standalone browser interface for inspecting recorded model runs and their logs. It requires a Tiiny service that exposes the model-logs API and a bearer token with access to those endpoints.
+[Tiiny Logs](apps/tiiny_logs.html) is a standalone browser interface for inspecting recorded model runs and their logs. It requires a Tiiny service that exposes the model-logs API and a bearer token with access to those endpoints.
 
 1. Open `tiiny_logs.html` in a browser that can reach your device.
 2. Expand **Service connection**, enter the device's service address (for example, `http://192.168.2.231`) and bearer token, then select **Connect**. A trailing `/v1` or `/api/v1` is removed automatically.
@@ -41,7 +51,7 @@ python3 tests/probe_logs_test.py
 
 ## Tiiny Video
 
-[Tiiny Video](Video/tiiny_video.html) is a standalone browser interface for generating clips on a Tiiny Pocket Lab with MiniMax H3 Turbo.
+[Tiiny Video](apps/tiiny_video.html) is a standalone browser interface for generating clips on a Tiiny Pocket Lab with MiniMax H3 Turbo.
 
 1. Open the HTML file in a browser that can reach your Tiiny. Open **API settings** beside the title and enter your API key. The default API base URL is `http://openai.api.tiiny/v1`.
 2. Enter a prompt and choose a size, duration, and step count. You can also click or drag a PNG, JPEG, or WebP into the reference image area to guide the opening frame.
