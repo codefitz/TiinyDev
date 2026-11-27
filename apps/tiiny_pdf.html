@@ -27,11 +27,12 @@
   .panel { min-width: 0; background: #1a1825; border: 1px solid var(--border); border-radius: 20px; padding: clamp(16px, 3vw, 26px); }
   fieldset { padding: 0; margin: 0; border: 0; min-width: 0; }
   label { display: block; font-size: .875rem; font-weight: 650; margin-top: 12px; }
-  input, select, button { font: inherit; }
-  label input, label select {
+  input, select, textarea, button { font: inherit; }
+  label input, label select, label textarea {
     display: block; width: 100%; min-width: 0; margin-top: 5px; border: 1px solid var(--border);
     border-radius: 10px; background: #12111b; color: inherit; padding: 9px 11px;
   }
+  textarea { resize: vertical; }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
   details { padding-bottom: 14px; border-bottom: 1px solid var(--border); }
   summary, a { color: var(--accent); }
@@ -112,21 +113,25 @@
         <small>or choose a file</small>
       </button>
       <p id="filename" class="document" hidden></p>
+      <label>Or enter text to speak
+        <textarea id="speech-text" rows="3" placeholder="Type or paste text here"></textarea>
+      </label>
+      <div class="actions"><button id="speak" type="button" disabled>Speak text</button></div>
       <p id="status" class="message muted" role="status" hidden></p>
-      <div class="actions" id="document-actions" hidden>
-        <button id="generate" type="button">Generate summary</button>
+      <div class="actions">
+        <button id="generate" type="button" hidden>Generate summary</button>
         <button id="cancel" type="button" hidden>Cancel</button>
       </div>
 
       <div id="result" hidden>
         <h2>Summary</h2>
         <p id="summary-text"></p>
-        <audio id="player" controls preload="metadata" aria-label="Spoken PDF summary" hidden></audio>
         <div class="actions">
           <button id="generate-audio" type="button">Generate audio</button>
-          <a id="download" hidden>Download MP3</a>
         </div>
       </div>
+      <audio id="player" controls preload="metadata" aria-label="Generated speech" hidden></audio>
+      <div class="actions" id="audio-actions" hidden><a id="download">Download MP3</a></div>
     </section>
   </div>
 </main>
@@ -172,8 +177,9 @@
     const busy = Boolean(activeJob);
     $("settings").disabled = busy || loadingModels;
     $("dropzone").disabled = busy || loadingModels;
-    $("document-actions").hidden = !selectedFile;
-    $("generate").hidden = busy;
+    $("speech-text").disabled = busy || loadingModels;
+    $("speak").disabled = busy || loadingModels || !$("speech-text").value.trim();
+    $("generate").hidden = busy || !selectedFile;
     $("generate").disabled = loadingModels;
     $("generate").textContent = summary ? "Regenerate summary" : "Generate summary";
     $("cancel").hidden = !busy;
@@ -471,7 +477,7 @@
       audioUrl = "";
     }
     $("player").hidden = true;
-    $("download").hidden = true;
+    $("audio-actions").hidden = true;
     $("download").removeAttribute("href");
   }
 
@@ -489,9 +495,10 @@
     });
   }
 
-  async function generateAudio(connection, speech, signal) {
+  async function generateAudio(connection, speech, input, filename, signal) {
+    clearAudio();
     setMessage("status", "Generating audio...");
-    const payload = { model: speech.model, input: summary, response_format: "mp3" };
+    const payload = { model: speech.model, input, response_format: "mp3" };
     if (speech.voice) payload.voice = speech.voice;
     if (speech.reference) {
       payload.ref_audio = await readBase64(speech.reference, signal);
@@ -500,23 +507,24 @@
     if (speech.instruction) payload.instruct = speech.instruction;
     const blob = await request(connection, "/audio/speech", { signal, payload, audio: true });
     signal.throwIfAborted();
-    clearAudio();
     audioUrl = URL.createObjectURL(blob);
     const player = $("player");
     player.src = audioUrl;
     player.hidden = false;
     const download = $("download");
     download.href = audioUrl;
-    download.download = selectedFile.name.replace(/\.pdf$/i, "") + "-summary.mp3";
-    download.hidden = false;
-    setMessage("status", "Summary and audio ready.");
+    download.download = filename;
+    $("audio-actions").hidden = false;
+    setMessage("status", "Audio ready.");
     player.play().catch(() => {});
   }
 
-  async function run({ audioOnly = false } = {}) {
-    if (!selectedFile || activeJob || loadingModels) return;
+  async function run({ audioOnly = false, directText = null } = {}) {
+    if (activeJob || loadingModels || (directText === null && !selectedFile)) return;
+    if (directText !== null && !directText.trim()) return;
+    const needsSummary = directText === null && !audioOnly;
     let controller;
-    let stage = "Summary";
+    let stage = needsSummary ? "Summary" : "Audio";
     try {
       const connection = readConnection();
       if (!connected && !(await loadModels())) {
@@ -524,12 +532,12 @@
         return;
       }
       const textModel = modelId("text");
-      if (!audioOnly && !textModel) throw new Error("Enter a text model ID.");
+      if (needsSummary && !textModel) throw new Error("Enter a text model ID.");
       controller = new AbortController();
       activeJob = controller;
       updateControls();
       const { signal } = controller;
-      if (!audioOnly) {
+      if (needsSummary) {
         const text = await extractPdf(selectedFile, signal);
         signal.throwIfAborted();
         const nextSummary = await summarize(text, connection, textModel, signal);
@@ -540,7 +548,8 @@
         $("result").hidden = false;
       }
       stage = "Audio";
-      await generateAudio(connection, readSpeechSettings(), signal);
+      const filename = directText === null ? selectedFile.name.replace(/\.pdf$/i, "") + "-summary.mp3" : "spoken-text.mp3";
+      await generateAudio(connection, readSpeechSettings(), directText ?? summary, filename, signal);
     } catch (error) {
       if (controller?.signal.aborted) {
         setMessage("status", "Cancelled.");
@@ -604,6 +613,8 @@
       setMessage("model-status", "");
     });
   }
+  $("speech-text").addEventListener("input", updateControls);
+  $("speak").addEventListener("click", () => run({ directText: $("speech-text").value }));
   $("generate").addEventListener("click", () => run());
   $("generate-audio").addEventListener("click", () => run({ audioOnly: true }));
   $("cancel").addEventListener("click", () => activeJob?.abort());
